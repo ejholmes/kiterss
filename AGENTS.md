@@ -6,6 +6,9 @@ A simple CLI RSS reader that tracks read/unread items.
 
 ```bash
 go build -o kiterss .
+
+# With version injection
+go build -ldflags="-X 'main.Version=v0.2.0'" -o kiterss .
 ```
 
 ## Test
@@ -17,7 +20,7 @@ go test -v ./...
 ## Usage
 
 ```bash
-# List unread items
+# List unread items (sorted by date, newest first)
 ./kiterss list
 
 # Mark items as read
@@ -25,6 +28,9 @@ go test -v ./...
 
 # Mark items as read and output content
 ./kiterss read --content <id>...
+
+# Print version
+./kiterss version
 ```
 
 ## Configuration
@@ -36,6 +42,10 @@ Read item IDs are stored in a SQLite database at `~/.local/share/kiterss/kite.db
 ## Release
 
 To cut a new release:
+
+1. Update `CHANGELOG.md` to move unreleased changes to the new version
+2. Commit the changelog update
+3. Tag and push:
 
 ```bash
 git tag v0.x.x
