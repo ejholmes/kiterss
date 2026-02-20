@@ -9,8 +9,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/spf13/cobra"
@@ -18,13 +20,14 @@ import (
 )
 
 type Item struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Link        string `json:"link"`
-	Date        string `json:"date"`
-	Description string `json:"description,omitempty"`
-	Content     string `json:"content,omitempty"`
-	Source      string `json:"source"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Link        string    `json:"link"`
+	Date        string    `json:"date"`
+	DateParsed  time.Time `json:"-"` // Used for sorting, not serialized
+	Description string    `json:"description,omitempty"`
+	Content     string    `json:"content,omitempty"`
+	Source      string    `json:"source"`
 }
 
 // FeedFetcher abstracts feed fetching for testability.
@@ -146,13 +149,18 @@ func (k *KiteRSS) ListItems(urls []string) []Item {
 					id = item.Link
 				}
 				if !k.isRead(id) {
+					var dateParsed time.Time
+					if item.PublishedParsed != nil {
+						dateParsed = *item.PublishedParsed
+					}
 					mu.Lock()
 					allItems = append(allItems, Item{
-						ID:     id,
-						Title:  item.Title,
-						Link:   item.Link,
-						Date:   item.Published,
-						Source: url,
+						ID:         id,
+						Title:      item.Title,
+						Link:       item.Link,
+						Date:       item.Published,
+						DateParsed: dateParsed,
+						Source:     url,
 					})
 					mu.Unlock()
 				}
@@ -160,6 +168,12 @@ func (k *KiteRSS) ListItems(urls []string) []Item {
 		}(url)
 	}
 	wg.Wait()
+
+	// Sort by date, newest first
+	sort.Slice(allItems, func(i, j int) bool {
+		return allItems[i].DateParsed.After(allItems[j].DateParsed)
+	})
+
 	return allItems
 }
 

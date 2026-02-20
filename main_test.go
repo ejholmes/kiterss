@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/mmcdole/gofeed"
 	_ "modernc.org/sqlite"
@@ -148,5 +149,50 @@ func TestListItemsEmptyReturnsArray(t *testing.T) {
 	out, _ := json.Marshal(items)
 	if string(out) != "[]" {
 		t.Errorf("expected JSON '[]', got '%s'", string(out))
+	}
+}
+
+func TestListItemsSortedByDate(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	oldDate := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	midDate := time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC)
+	newDate := time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)
+
+	fetcher := &MockFeedFetcher{
+		Feeds: map[string]*gofeed.Feed{
+			"http://example.com/feed": {
+				Items: []*gofeed.Item{
+					{GUID: "old", Title: "Old Post", PublishedParsed: &oldDate},
+					{GUID: "new", Title: "New Post", PublishedParsed: &newDate},
+					{GUID: "mid", Title: "Mid Post", PublishedParsed: &midDate},
+				},
+			},
+		},
+	}
+
+	k := &KiteRSS{
+		DB:      db,
+		Fetcher: fetcher,
+		Out:     &bytes.Buffer{},
+		ErrOut:  &bytes.Buffer{},
+	}
+
+	items := k.ListItems([]string{"http://example.com/feed"})
+
+	if len(items) != 3 {
+		t.Fatalf("expected 3 items, got %d", len(items))
+	}
+
+	// Should be sorted newest first
+	if items[0].ID != "new" {
+		t.Errorf("expected first item to be 'new', got '%s'", items[0].ID)
+	}
+	if items[1].ID != "mid" {
+		t.Errorf("expected second item to be 'mid', got '%s'", items[1].ID)
+	}
+	if items[2].ID != "old" {
+		t.Errorf("expected third item to be 'old', got '%s'", items[2].ID)
 	}
 }
