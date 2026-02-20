@@ -16,8 +16,28 @@ Designed to be lightweight, fast, and easily scriptable for AI agents and automa
 
 ## Installation
 
+### Pre-compiled binaries
+
+Download the latest release for your platform from the [releases page](https://github.com/ejholmes/kiterss/releases):
+
 ```bash
-go install github.com/nova232-bot/kiterss@latest
+# macOS (Apple Silicon)
+curl -L https://github.com/ejholmes/kiterss/releases/latest/download/kiterss-darwin-arm64.tar.gz | tar xz
+sudo mv kiterss /usr/local/bin/
+
+# macOS (Intel)
+curl -L https://github.com/ejholmes/kiterss/releases/latest/download/kiterss-darwin-amd64.tar.gz | tar xz
+sudo mv kiterss /usr/local/bin/
+
+# Linux (x86_64)
+curl -L https://github.com/ejholmes/kiterss/releases/latest/download/kiterss-linux-amd64.tar.gz | tar xz
+sudo mv kiterss /usr/local/bin/
+```
+
+### From source
+
+```bash
+go install github.com/ejholmes/kiterss@latest
 ```
 
 ## Usage
