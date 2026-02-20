@@ -1,0 +1,103 @@
+name: build
+
+on:
+  push:
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          binary_name="kiterss"
+          if [ "$GOOS" = "windows" ]; then
+            binary_name="${binary_name}.exe"
+          fi
+
+          go build -o "${binary_name}" .
+
+          # Create archive
+          if [ "$GOOS" = "windows" ]; then
+            archive_name="kiterss-${GOOS}-${GOARCH}.zip"
+            zip "${archive_name}" "${binary_name}"
+          else
+            archive_name="kiterss-${GOOS}-${GOARCH}.tar.gz"
+            tar -czf "${archive_name}" "${binary_name}"
+          fi
+
+          echo "ARCHIVE_NAME=${archive_name}" >> $GITHUB_ENV
+
+      - name: Upload binary as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiterss-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ env.ARCHIVE_NAME }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get the version
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release assets
+        run: |
+          mkdir release-assets
+
+          find artifacts -name "*.tar.gz" -o -name "*.zip" | while read file; do
+            filename=$(basename "$file")
+            platform_suffix=$(echo "$filename" | sed 's/^kiterss-//')
+            versioned_name="kiterss-${{ steps.get_version.outputs.VERSION }}-${platform_suffix}"
+            cp "$file" "release-assets/${versioned_name}"
+            echo "Prepared: ${versioned_name}"
+          done
+
+          ls -la release-assets/
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create ${{ steps.get_version.outputs.VERSION }} \
+            --title "Release ${{ steps.get_version.outputs.VERSION }}" \
+            --generate-notes \
+            release-assets/*
