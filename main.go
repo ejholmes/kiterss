@@ -19,6 +19,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// Version is set at build time via ldflags.
+var Version = "dev"
+
 type Item struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
@@ -109,7 +112,15 @@ func main() {
 	}
 	readCmd.Flags().BoolVar(&showContent, "content", false, "Output item content as JSON")
 
-	rootCmd.AddCommand(listCmd, readCmd)
+	versionCmd := &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Run: func(cmd *cobra.Command, args []string) {
+			fmt.Println(Version)
+		},
+	}
+
+	rootCmd.AddCommand(listCmd, readCmd, versionCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)

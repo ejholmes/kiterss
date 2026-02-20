@@ -41,7 +41,14 @@ jobs:
             binary_name="${binary_name}.exe"
           fi
 
-          go build -o "${binary_name}" .
+          # Determine version
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION="dev-${GITHUB_SHA:0:8}"
+          fi
+
+          go build -ldflags="-X 'main.Version=${VERSION}'" -o "${binary_name}" .
 
           # Create archive
           if [ "$GOOS" = "windows" ]; then
