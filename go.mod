@@ -1,4 +1,4 @@
-module github.com/nova232-bot/kiterss
+module github.com/ejholmes/kiterss
 
 go 1.25.0
 

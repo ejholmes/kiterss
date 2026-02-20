@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/ejholmes/kiterss/internal/config"
 	"github.com/mmcdole/gofeed"
 	"github.com/spf13/cobra"
 	_ "modernc.org/sqlite"
@@ -130,11 +129,11 @@ func main() {
 
 // List fetches all feeds and returns unread items.
 func (k *KiteRSS) List(configPath string) {
-	urls, err := readConfig(configPath)
+	cfg, err := config.Parse(configPath)
 	if err != nil {
 		log.Fatal(err)
 	}
-	items := k.ListItems(urls)
+	items := k.ListItems(cfg.URLs)
 	enc := json.NewEncoder(k.Out)
 	enc.SetIndent("", "  ")
 	enc.Encode(items)
@@ -211,22 +210,3 @@ func (k *KiteRSS) MarkRead(ids []string) error {
 	return nil
 }
 
-func readConfig(path string) ([]string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []string{}, nil
-		}
-		return nil, err
-	}
-	defer file.Close()
-	var urls []string
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line != "" && !strings.HasPrefix(line, "#") {
-			urls = append(urls, line)
-		}
-	}
-	return urls, scanner.Err()
-}
