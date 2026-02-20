@@ -33,6 +33,17 @@ Feed URLs are stored in `~/.config/kiterss/urls` (one URL per line).
 
 Read item IDs are stored in a SQLite database at `~/.local/share/kiterss/kite.db`.
 
+## Release
+
+To cut a new release:
+
+```bash
+git tag v0.x.x
+git push origin v0.x.x
+```
+
+The build workflow will automatically create a GitHub release with binaries for linux/darwin/windows on amd64/arm64.
+
 ## Architecture
 
 - `KiteRSS` struct holds dependencies (DB, FeedFetcher, output writers)
