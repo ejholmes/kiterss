@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-02-20
+
+### Security
+- Update golang.org/x/net to fix 7 vulnerabilities (2 high, 5 medium)
+
 ## [0.2.0] - 2026-02-20
 
 ### Added
