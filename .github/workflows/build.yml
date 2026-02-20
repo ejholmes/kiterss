@@ -62,7 +62,7 @@ jobs:
           echo "ARCHIVE_NAME=${archive_name}" >> $GITHUB_ENV
 
       - name: Upload binary as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: kiterss-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.ARCHIVE_NAME }}
