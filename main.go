@@ -45,8 +45,8 @@ func (f *HTTPFeedFetcher) Fetch(url string) (*gofeed.Feed, error) {
 	return f.parser.ParseURL(url)
 }
 
-// App holds dependencies for the application.
-type App struct {
+// KiteRSS holds dependencies for the application.
+type KiteRSS struct {
 	DB      *sql.DB
 	Fetcher FeedFetcher
 	Out     io.Writer
@@ -79,7 +79,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app := &App{
+	app := &KiteRSS{
 		DB:      db,
 		Fetcher: NewHTTPFeedFetcher(),
 		Out:     os.Stdout,
@@ -112,19 +112,19 @@ func usage() {
 }
 
 // List fetches all feeds and returns unread items.
-func (a *App) List(configPath string) {
+func (k *KiteRSS) List(configPath string) {
 	urls, err := readConfig(configPath)
 	if err != nil {
 		log.Fatal(err)
 	}
-	items := a.ListItems(urls)
-	enc := json.NewEncoder(a.Out)
+	items := k.ListItems(urls)
+	enc := json.NewEncoder(k.Out)
 	enc.SetIndent("", "  ")
 	enc.Encode(items)
 }
 
 // ListItems fetches feeds from the given URLs and returns unread items.
-func (a *App) ListItems(urls []string) []Item {
+func (k *KiteRSS) ListItems(urls []string) []Item {
 	var allItems []Item
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -133,9 +133,9 @@ func (a *App) ListItems(urls []string) []Item {
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
-			feed, err := a.Fetcher.Fetch(url)
+			feed, err := k.Fetcher.Fetch(url)
 			if err != nil {
-				fmt.Fprintf(a.ErrOut, "Error parsing %s: %v\n", url, err)
+				fmt.Fprintf(k.ErrOut, "Error parsing %s: %v\n", url, err)
 				return
 			}
 			for _, item := range feed.Items {
@@ -143,7 +143,7 @@ func (a *App) ListItems(urls []string) []Item {
 				if id == "" {
 					id = item.Link
 				}
-				if !a.isRead(id) {
+				if !k.isRead(id) {
 					mu.Lock()
 					allItems = append(allItems, Item{
 						ID:     id,
@@ -161,30 +161,41 @@ func (a *App) ListItems(urls []string) []Item {
 	return allItems
 }
 
-func (a *App) isRead(id string) bool {
+func (k *KiteRSS) isRead(id string) bool {
 	var exists bool
-	_ = a.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM read_items WHERE id = ?)", id).Scan(&exists)
+	_ = k.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM read_items WHERE id = ?)", id).Scan(&exists)
 	return exists
 }
 
-// ReadAndMark marks the given IDs as read, optionally outputting their content.
-func (a *App) ReadAndMark(configPath string, targetIds []string, showContent bool) {
-	stmt, err := a.DB.Prepare("INSERT OR IGNORE INTO read_items (id) VALUES (?)")
+// MarkRead marks the given IDs as read in the database.
+func (k *KiteRSS) MarkRead(ids []string) error {
+	stmt, err := k.DB.Prepare("INSERT OR IGNORE INTO read_items (id) VALUES (?)")
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer stmt.Close()
+
+	for _, id := range ids {
+		if _, err := stmt.Exec(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReadAndMark marks the given IDs as read, optionally outputting their content.
+func (k *KiteRSS) ReadAndMark(configPath string, targetIds []string, showContent bool) {
+	if err := k.MarkRead(targetIds); err != nil {
+		log.Fatal(err)
+	}
 
 	targetSet := make(map[string]bool)
 	for _, id := range targetIds {
 		targetSet[id] = true
-		if _, err := stmt.Exec(id); err != nil {
-			fmt.Fprintf(a.ErrOut, "Error marking %s as read: %v\n", id, err)
-		}
 	}
 
 	if !showContent {
-		fmt.Fprintf(a.Out, "Marked %d items as read.\n", len(targetIds))
+		fmt.Fprintf(k.Out, "Marked %d items as read.\n", len(targetIds))
 		return
 	}
 
@@ -197,7 +208,7 @@ func (a *App) ReadAndMark(configPath string, targetIds []string, showContent boo
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
-			feed, err := a.Fetcher.Fetch(url)
+			feed, err := k.Fetcher.Fetch(url)
 			if err != nil {
 				return
 			}
@@ -224,7 +235,7 @@ func (a *App) ReadAndMark(configPath string, targetIds []string, showContent boo
 	}
 	wg.Wait()
 
-	enc := json.NewEncoder(a.Out)
+	enc := json.NewEncoder(k.Out)
 	enc.SetIndent("", "  ")
 	enc.Encode(foundItems)
 }
