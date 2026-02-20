@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -14,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/mmcdole/gofeed"
+	"github.com/spf13/cobra"
 	_ "modernc.org/sqlite"
 )
 
@@ -54,10 +54,6 @@ type KiteRSS struct {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
 		log.Fatal(err)
@@ -86,29 +82,35 @@ func main() {
 		ErrOut:  os.Stderr,
 	}
 
-	cmd := os.Args[1]
-	switch cmd {
-	case "list":
-		app.List(configPath)
-	case "read":
-		readCmd := flag.NewFlagSet("read", flag.ExitOnError)
-		showContent := readCmd.Bool("content", false, "Output item content as JSON")
-		readCmd.Parse(os.Args[2:])
-
-		ids := readCmd.Args()
-		if len(ids) == 0 {
-			fmt.Println("Usage: kiterss read [--content] <id>...")
-			os.Exit(1)
-		}
-		app.ReadAndMark(configPath, ids, *showContent)
-	default:
-		usage()
+	rootCmd := &cobra.Command{
+		Use:   "kiterss",
+		Short: "A simple CLI RSS reader",
 	}
-}
 
-func usage() {
-	fmt.Println("Usage: kiterss [list | read [--content] <id>...]")
-	os.Exit(1)
+	listCmd := &cobra.Command{
+		Use:   "list",
+		Short: "List unread items",
+		Run: func(cmd *cobra.Command, args []string) {
+			app.List(configPath)
+		},
+	}
+
+	var showContent bool
+	readCmd := &cobra.Command{
+		Use:   "read <id>...",
+		Short: "Mark items as read",
+		Args:  cobra.MinimumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			app.ReadAndMark(configPath, args, showContent)
+		},
+	}
+	readCmd.Flags().BoolVar(&showContent, "content", false, "Output item content as JSON")
+
+	rootCmd.AddCommand(listCmd, readCmd)
+
+	if err := rootCmd.Execute(); err != nil {
+		os.Exit(1)
+	}
 }
 
 // List fetches all feeds and returns unread items.
