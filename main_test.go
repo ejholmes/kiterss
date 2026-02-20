@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"testing"
+
+	"github.com/mmcdole/gofeed"
+	_ "modernc.org/sqlite"
+)
+
+// MockFeedFetcher returns predefined feeds for testing.
+type MockFeedFetcher struct {
+	Feeds map[string]*gofeed.Feed
+}
+
+func (m *MockFeedFetcher) Fetch(url string) (*gofeed.Feed, error) {
+	return m.Feeds[url], nil
+}
+
+func setupTestDB(t *testing.T) *sql.DB {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS read_items (id TEXT PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestListItems(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	fetcher := &MockFeedFetcher{
+		Feeds: map[string]*gofeed.Feed{
+			"http://example.com/feed": {
+				Items: []*gofeed.Item{
+					{GUID: "item-1", Title: "First Post", Link: "http://example.com/1"},
+					{GUID: "item-2", Title: "Second Post", Link: "http://example.com/2"},
+				},
+			},
+		},
+	}
+
+	app := &App{
+		DB:      db,
+		Fetcher: fetcher,
+		Out:     &bytes.Buffer{},
+		ErrOut:  &bytes.Buffer{},
+	}
+
+	items := app.ListItems([]string{"http://example.com/feed"})
+
+	if len(items) != 2 {
+		t.Errorf("expected 2 items, got %d", len(items))
+	}
+
+	if items[0].ID != "item-1" && items[1].ID != "item-1" {
+		t.Errorf("expected item-1 to be in results")
+	}
+}
