@@ -1,5 +1,8 @@
 # kiterss 🪁
 
+[![Test](https://github.com/ejholmes/kiterss/actions/workflows/test.yml/badge.svg)](https://github.com/ejholmes/kiterss/actions/workflows/test.yml)
+[![Build](https://github.com/ejholmes/kiterss/actions/workflows/build.yml/badge.svg)](https://github.com/ejholmes/kiterss/actions/workflows/build.yml)
+
 An agent-first, CLI-driven RSS management tool built in Go.
 
 Designed to be lightweight, fast, and easily scriptable for AI agents and automation.
