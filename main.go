@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -59,16 +58,19 @@ type KiteRSS struct {
 }
 
 func main() {
-	home, err := os.UserHomeDir()
+	if err := config.EnsureDirs(); err != nil {
+		log.Fatal(err)
+	}
+
+	configPath, err := config.ConfigPath()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	configPath := filepath.Join(home, ".config", "kiterss", "urls")
-	dbPath := filepath.Join(home, ".local", "share", "kiterss", "kite.db")
-
-	os.MkdirAll(filepath.Dir(configPath), 0755)
-	os.MkdirAll(filepath.Dir(dbPath), 0755)
+	dbPath, err := config.DBPath()
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -209,4 +211,3 @@ func (k *KiteRSS) MarkRead(ids []string) error {
 	}
 	return nil
 }
-
