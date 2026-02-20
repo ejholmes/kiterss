@@ -104,3 +104,23 @@ func TestMarkRead(t *testing.T) {
 		t.Errorf("expected item-2, got %s", items[0].ID)
 	}
 }
+
+func TestMarkReadIdempotent(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	k := &KiteRSS{
+		DB:      db,
+		Fetcher: &MockFeedFetcher{},
+		Out:     &bytes.Buffer{},
+		ErrOut:  &bytes.Buffer{},
+	}
+
+	// Mark the same item as read twice - should not error
+	if err := k.MarkRead([]string{"item-1"}); err != nil {
+		t.Fatalf("first MarkRead failed: %v", err)
+	}
+	if err := k.MarkRead([]string{"item-1"}); err != nil {
+		t.Fatalf("second MarkRead failed: %v", err)
+	}
+}
