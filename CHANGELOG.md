@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- `--content` flag from `read` command
+
 ## [0.2.1] - 2026-02-20
 
 ### Security

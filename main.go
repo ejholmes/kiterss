@@ -101,16 +101,17 @@ func main() {
 		},
 	}
 
-	var showContent bool
 	readCmd := &cobra.Command{
 		Use:   "read <id>...",
 		Short: "Mark items as read",
 		Args:  cobra.MinimumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
-			app.ReadAndMark(configPath, args, showContent)
+			if err := app.MarkRead(args); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Fprintf(app.Out, "Marked %d items as read.\n", len(args))
 		},
 	}
-	readCmd.Flags().BoolVar(&showContent, "content", false, "Output item content as JSON")
 
 	versionCmd := &cobra.Command{
 		Use:   "version",
@@ -208,63 +209,6 @@ func (k *KiteRSS) MarkRead(ids []string) error {
 		}
 	}
 	return nil
-}
-
-// ReadAndMark marks the given IDs as read, optionally outputting their content.
-func (k *KiteRSS) ReadAndMark(configPath string, targetIds []string, showContent bool) {
-	if err := k.MarkRead(targetIds); err != nil {
-		log.Fatal(err)
-	}
-
-	targetSet := make(map[string]bool)
-	for _, id := range targetIds {
-		targetSet[id] = true
-	}
-
-	if !showContent {
-		fmt.Fprintf(k.Out, "Marked %d items as read.\n", len(targetIds))
-		return
-	}
-
-	urls, _ := readConfig(configPath)
-	var foundItems []Item
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for _, url := range urls {
-		wg.Add(1)
-		go func(url string) {
-			defer wg.Done()
-			feed, err := k.Fetcher.Fetch(url)
-			if err != nil {
-				return
-			}
-			for _, item := range feed.Items {
-				id := item.GUID
-				if id == "" {
-					id = item.Link
-				}
-				if targetSet[id] {
-					mu.Lock()
-					foundItems = append(foundItems, Item{
-						ID:          id,
-						Title:       item.Title,
-						Link:        item.Link,
-						Date:        item.Published,
-						Description: item.Description,
-						Content:     item.Content,
-						Source:      url,
-					})
-					mu.Unlock()
-				}
-			}
-		}(url)
-	}
-	wg.Wait()
-
-	enc := json.NewEncoder(k.Out)
-	enc.SetIndent("", "  ")
-	enc.Encode(foundItems)
 }
 
 func readConfig(path string) ([]string, error) {

@@ -26,9 +26,6 @@ go test -v ./...
 # Mark items as read
 ./kiterss read <id>...
 
-# Mark items as read and output content
-./kiterss read --content <id>...
-
 # Print version
 ./kiterss version
 ```
