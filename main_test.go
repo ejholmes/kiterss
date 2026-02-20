@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"testing"
 
 	"github.com/mmcdole/gofeed"
@@ -122,5 +123,30 @@ func TestMarkReadIdempotent(t *testing.T) {
 	}
 	if err := k.MarkRead([]string{"item-1"}); err != nil {
 		t.Fatalf("second MarkRead failed: %v", err)
+	}
+}
+
+func TestListItemsEmptyReturnsArray(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	k := &KiteRSS{
+		DB:      db,
+		Fetcher: &MockFeedFetcher{Feeds: map[string]*gofeed.Feed{}},
+		Out:     &bytes.Buffer{},
+		ErrOut:  &bytes.Buffer{},
+	}
+
+	items := k.ListItems([]string{})
+
+	// Should return empty slice, not nil
+	if items == nil {
+		t.Fatal("expected empty slice, got nil")
+	}
+
+	// JSON should be "[]" not "null"
+	out, _ := json.Marshal(items)
+	if string(out) != "[]" {
+		t.Errorf("expected JSON '[]', got '%s'", string(out))
 	}
 }

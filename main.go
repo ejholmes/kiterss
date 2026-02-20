@@ -125,7 +125,7 @@ func (k *KiteRSS) List(configPath string) {
 
 // ListItems fetches feeds from the given URLs and returns unread items.
 func (k *KiteRSS) ListItems(urls []string) []Item {
-	var allItems []Item
+	allItems := []Item{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
