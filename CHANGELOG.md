@@ -4,8 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-02-20
+
 ### Added
 - Sort list items by date, newest first
+- `version` command to print the current version
+- Use cobra for CLI (better help text and argument validation)
 
 ## [0.1.1] - 2026-02-20
 
