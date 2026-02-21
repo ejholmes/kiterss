@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-02-20
+
+### Changed
+- Move config parsing and path helpers to `internal/config` package
+
 ## [0.3.0] - 2026-02-20
 
 ### Removed
