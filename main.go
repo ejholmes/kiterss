@@ -107,9 +107,11 @@ func main() {
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List unread items",
-		Run: func(cmd *cobra.Command, args []string) {
+		// Feed failures are reported per URL on stderr; don't also print usage.
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
 			app.Fetcher = NewHTTPFeedFetcher(feedTimeout)
-			app.List(configPath)
+			return app.List(configPath)
 		},
 	}
 	listCmd.Flags().DurationVar(&feedTimeout, "timeout", defaultFeedTimeout, "Per-feed HTTP timeout, including reading the response body")
@@ -141,21 +143,28 @@ func main() {
 	}
 }
 
-// List fetches all feeds and returns unread items.
-func (k *KiteRSS) List(configPath string) {
+// List fetches all feeds and prints unread items.
+// It returns an error when any feed fails, after printing items from the rest.
+func (k *KiteRSS) List(configPath string) error {
 	cfg, err := config.Parse(configPath)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	items := k.ListItems(cfg.URLs)
+	items, failed := k.ListItems(cfg.URLs)
 	enc := json.NewEncoder(k.Out)
 	enc.SetIndent("", "  ")
 	enc.Encode(items)
+	if failed {
+		return fmt.Errorf("one or more feeds failed to fetch")
+	}
+	return nil
 }
 
 // ListItems fetches feeds from the given URLs and returns unread items.
-func (k *KiteRSS) ListItems(urls []string) []Item {
+// The bool is true when any feed failed to fetch.
+func (k *KiteRSS) ListItems(urls []string) ([]Item, bool) {
 	allItems := []Item{}
+	var failed bool
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -166,6 +175,9 @@ func (k *KiteRSS) ListItems(urls []string) []Item {
 			feed, err := k.Fetcher.Fetch(url)
 			if err != nil {
 				fmt.Fprintf(k.ErrOut, "Error parsing %s: %v\n", url, err)
+				mu.Lock()
+				failed = true
+				mu.Unlock()
 				return
 			}
 			for _, item := range feed.Items {
@@ -199,7 +211,7 @@ func (k *KiteRSS) ListItems(urls []string) []Item {
 		return allItems[i].DateParsed.After(allItems[j].DateParsed)
 	})
 
-	return allItems
+	return allItems, failed
 }
 
 func (k *KiteRSS) isRead(id string) bool {

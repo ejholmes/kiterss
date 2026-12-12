@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +61,7 @@ func TestListItems(t *testing.T) {
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := app.ListItems([]string{"http://example.com/feed"})
+	items, _ := app.ListItems([]string{"http://example.com/feed"})
 
 	if len(items) != 2 {
 		t.Errorf("expected 2 items, got %d", len(items))
@@ -93,7 +95,7 @@ func TestMarkRead(t *testing.T) {
 	}
 
 	// Initially both items are unread
-	items := k.ListItems([]string{"http://example.com/feed"})
+	items, _ := k.ListItems([]string{"http://example.com/feed"})
 	if len(items) != 2 {
 		t.Fatalf("expected 2 unread items, got %d", len(items))
 	}
@@ -104,7 +106,7 @@ func TestMarkRead(t *testing.T) {
 	}
 
 	// Now only item-2 should be unread
-	items = k.ListItems([]string{"http://example.com/feed"})
+	items, _ = k.ListItems([]string{"http://example.com/feed"})
 	if len(items) != 1 {
 		t.Fatalf("expected 1 unread item, got %d", len(items))
 	}
@@ -144,7 +146,7 @@ func TestListItemsEmptyReturnsArray(t *testing.T) {
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := k.ListItems([]string{})
+	items, _ := k.ListItems([]string{})
 
 	// Should return empty slice, not nil
 	if items == nil {
@@ -185,7 +187,7 @@ func TestListItemsSortedByDate(t *testing.T) {
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := k.ListItems([]string{"http://example.com/feed"})
+	items, _ := k.ListItems([]string{"http://example.com/feed"})
 
 	if len(items) != 3 {
 		t.Fatalf("expected 3 items, got %d", len(items))
@@ -266,7 +268,7 @@ func TestListItemsHangingFeedTimesOut(t *testing.T) {
 	}
 
 	start = time.Now()
-	items := app.ListItems([]string{hang.URL, good.URL})
+	items, _ := app.ListItems([]string{hang.URL, good.URL})
 	listElapsed := time.Since(start)
 	if listElapsed > 5*timeout {
 		t.Fatalf("list took %s with a hanging feed; other feeds should still finish near the timeout", listElapsed)
@@ -276,5 +278,38 @@ func TestListItemsHangingFeedTimesOut(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "Error parsing "+hang.URL) {
 		t.Fatalf("expected the timed-out feed to be reported like any other failure, got %q", errOut.String())
+	}
+}
+
+func TestListFeedFailureReturnsError(t *testing.T) {
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, `<?xml version="1.0"?><rss version="2.0"><channel><item><guid>good-1</guid><title>Hello</title></item></channel></rss>`)
+	}))
+	t.Cleanup(good.Close)
+	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(missing.Close)
+
+	path := filepath.Join(t.TempDir(), "urls")
+	if err := os.WriteFile(path, []byte(good.URL+"\n"+missing.URL+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	db := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	var out bytes.Buffer
+	app := &KiteRSS{
+		DB:      db,
+		Fetcher: NewHTTPFeedFetcher(defaultFeedTimeout),
+		Out:     &out,
+		ErrOut:  &bytes.Buffer{},
+	}
+	if err := app.List(path); err == nil {
+		t.Fatal("expected an error when a feed fails")
+	}
+	if !strings.Contains(out.String(), "Hello") {
+		t.Fatalf("expected the good item on stdout, got %s", out.String())
 	}
 }
