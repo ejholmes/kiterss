@@ -56,6 +56,12 @@ Returns a JSON array of all unread items:
 kiterss list
 ```
 
+Each feed request has a timeout so one hanging feed cannot stall the run. The default is 30s and covers the whole request, including reading the body. A timed-out feed is reported like any other failed feed. Override it with a Go duration:
+
+```bash
+kiterss list --timeout 10s
+```
+
 ### 3. Mark Items as Read
 Pass one or more unique item IDs to mark them as read in the database:
 

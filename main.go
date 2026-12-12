@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"sort"
 	"sync"
@@ -19,6 +20,10 @@ import (
 
 // Version is set at build time via ldflags.
 var Version = "dev"
+
+// defaultFeedTimeout is the per-request limit used when --timeout is omitted.
+// It covers dialing, redirects, and reading the response body.
+const defaultFeedTimeout = 30 * time.Second
 
 type Item struct {
 	ID          string    `json:"id"`
@@ -41,8 +46,12 @@ type HTTPFeedFetcher struct {
 	parser *gofeed.Parser
 }
 
-func NewHTTPFeedFetcher() *HTTPFeedFetcher {
-	return &HTTPFeedFetcher{parser: gofeed.NewParser()}
+// NewHTTPFeedFetcher returns a fetcher that aborts each request after timeout.
+// http.Client.Timeout applies to the whole request, including the body read.
+func NewHTTPFeedFetcher(timeout time.Duration) *HTTPFeedFetcher {
+	parser := gofeed.NewParser()
+	parser.Client = &http.Client{Timeout: timeout}
+	return &HTTPFeedFetcher{parser: parser}
 }
 
 func (f *HTTPFeedFetcher) Fetch(url string) (*gofeed.Feed, error) {
@@ -83,11 +92,12 @@ func main() {
 	}
 
 	app := &KiteRSS{
-		DB:      db,
-		Fetcher: NewHTTPFeedFetcher(),
-		Out:     os.Stdout,
-		ErrOut:  os.Stderr,
+		DB:     db,
+		Out:    os.Stdout,
+		ErrOut: os.Stderr,
 	}
+
+	var feedTimeout time.Duration
 
 	rootCmd := &cobra.Command{
 		Use:   "kiterss",
@@ -98,9 +108,11 @@ func main() {
 		Use:   "list",
 		Short: "List unread items",
 		Run: func(cmd *cobra.Command, args []string) {
+			app.Fetcher = NewHTTPFeedFetcher(feedTimeout)
 			app.List(configPath)
 		},
 	}
+	listCmd.Flags().DurationVar(&feedTimeout, "timeout", defaultFeedTimeout, "Per-feed HTTP timeout, including reading the response body")
 
 	readCmd := &cobra.Command{
 		Use:   "read <id>...",
