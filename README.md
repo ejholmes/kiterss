@@ -50,7 +50,7 @@ echo "https://github.com/openclaw/openclaw/releases.atom" >> ~/.config/kiterss/u
 ```
 
 ### 2. List Unread Items
-Returns a JSON array of all unread items:
+Returns a JSON array of all unread items. Exits 1 if any feed fails to fetch:
 
 ```bash
 kiterss list
