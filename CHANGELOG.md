@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `list` exits 1 when any feed fails to fetch, instead of exiting 0 after a warning. Items from feeds that succeeded are still printed. Usage errors exit 2.
+
+### Changed
+- `list` JSON output is an object with `items` and `errors`, so each failed feed is visible without parsing stderr
+- Redirects from https to plain http are refused and reported as feed failures
+
 ## [0.3.1] - 2026-02-20
 
 ### Changed

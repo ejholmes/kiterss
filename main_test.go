@@ -4,6 +4,13 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,7 +60,10 @@ func TestListItems(t *testing.T) {
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := app.ListItems([]string{"http://example.com/feed"})
+	items, errs := app.ListItems([]string{"http://example.com/feed"})
+	if len(errs) != 0 {
+		t.Fatalf("expected no feed errors, got %v", errs)
+	}
 
 	if len(items) != 2 {
 		t.Errorf("expected 2 items, got %d", len(items))
@@ -87,7 +97,10 @@ func TestMarkRead(t *testing.T) {
 	}
 
 	// Initially both items are unread
-	items := k.ListItems([]string{"http://example.com/feed"})
+	items, errs := k.ListItems([]string{"http://example.com/feed"})
+	if len(errs) != 0 {
+		t.Fatalf("expected no feed errors, got %v", errs)
+	}
 	if len(items) != 2 {
 		t.Fatalf("expected 2 unread items, got %d", len(items))
 	}
@@ -98,7 +111,10 @@ func TestMarkRead(t *testing.T) {
 	}
 
 	// Now only item-2 should be unread
-	items = k.ListItems([]string{"http://example.com/feed"})
+	items, errs = k.ListItems([]string{"http://example.com/feed"})
+	if len(errs) != 0 {
+		t.Fatalf("expected no feed errors, got %v", errs)
+	}
 	if len(items) != 1 {
 		t.Fatalf("expected 1 unread item, got %d", len(items))
 	}
@@ -131,24 +147,49 @@ func TestListItemsEmptyReturnsArray(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.Close()
 
+	var out bytes.Buffer
 	k := &KiteRSS{
 		DB:      db,
 		Fetcher: &MockFeedFetcher{Feeds: map[string]*gofeed.Feed{}},
-		Out:     &bytes.Buffer{},
+		Out:     &out,
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := k.ListItems([]string{})
+	items, errs := k.ListItems([]string{})
 
 	// Should return empty slice, not nil
 	if items == nil {
 		t.Fatal("expected empty slice, got nil")
 	}
+	if errs == nil {
+		t.Fatal("expected empty error slice, got nil")
+	}
 
 	// JSON should be "[]" not "null"
-	out, _ := json.Marshal(items)
-	if string(out) != "[]" {
-		t.Errorf("expected JSON '[]', got '%s'", string(out))
+	encoded, _ := json.Marshal(items)
+	if string(encoded) != "[]" {
+		t.Errorf("expected JSON '[]', got '%s'", string(encoded))
+	}
+
+	path := filepath.Join(t.TempDir(), "urls")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newRootCmd(k, path)
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	if code := runCommand(cmd, []string{"list"}); code != exitSuccess {
+		t.Fatalf("empty list exit %d, want %d; output: %s", code, exitSuccess, out.String())
+	}
+	if strings.Contains(out.String(), "null") {
+		t.Fatalf("expected no null in JSON, got %s", out.String())
+	}
+	parsed := decodeList(t, out.String())
+	if parsed.Items == nil || len(parsed.Items) != 0 {
+		t.Fatalf("expected empty items array, got %#v", parsed.Items)
+	}
+	if parsed.Errors == nil || len(parsed.Errors) != 0 {
+		t.Fatalf("expected empty errors array, got %#v", parsed.Errors)
 	}
 }
 
@@ -179,7 +220,10 @@ func TestListItemsSortedByDate(t *testing.T) {
 		ErrOut:  &bytes.Buffer{},
 	}
 
-	items := k.ListItems([]string{"http://example.com/feed"})
+	items, errs := k.ListItems([]string{"http://example.com/feed"})
+	if len(errs) != 0 {
+		t.Fatalf("expected no feed errors, got %v", errs)
+	}
 
 	if len(items) != 3 {
 		t.Fatalf("expected 3 items, got %d", len(items))
@@ -195,4 +239,171 @@ func TestListItemsSortedByDate(t *testing.T) {
 	if items[2].ID != "old" {
 		t.Errorf("expected third item to be 'old', got '%s'", items[2].ID)
 	}
+}
+
+func TestListMixedFeedsExitFailure(t *testing.T) {
+	good := newRSSServer(t, rssDocument("good-item", "Good Post"))
+	forbidden := newStatusServer(t, http.StatusForbidden)
+	missing := newStatusServer(t, http.StatusNotFound)
+	downgradeTarget := newRSSServer(t, rssDocument("downgrade-item", "Should Not Appear"))
+	downgrade := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, downgradeTarget.URL, http.StatusFound)
+	}))
+	t.Cleanup(downgrade.Close)
+
+	// Trust the test certificate so the handshake succeeds and the
+	// https→http refusal is what fails the fetch, not TLS verification.
+	fetcher := NewHTTPFeedFetcher()
+	fetcher.parser.Client.Transport = downgrade.Client().Transport
+
+	db := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	app := &KiteRSS{DB: db, Fetcher: fetcher}
+
+	code, stdout, stderr := runList(t, app, []string{good.URL, forbidden.URL, missing.URL, downgrade.URL})
+	if code != exitFailure {
+		t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, exitFailure, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "Good Post") || !strings.Contains(stdout, "good-item") {
+		t.Fatalf("successful feed item missing from stdout: %s", stdout)
+	}
+	if strings.Contains(stdout, "Should Not Appear") || strings.Contains(stdout, "downgrade-item") {
+		t.Fatalf("https→http target was fetched; stdout: %s", stdout)
+	}
+
+	for _, url := range []string{forbidden.URL, missing.URL, downgrade.URL} {
+		if !strings.Contains(stderr, "Error parsing "+url) {
+			t.Errorf("stderr missing warning for %s: %s", url, stderr)
+		}
+	}
+	if !strings.Contains(stderr, "403") || !strings.Contains(stderr, "404") {
+		t.Errorf("stderr missing HTTP status: %s", stderr)
+	}
+	if !strings.Contains(stderr, "refusing redirect from https to http") {
+		t.Errorf("stderr missing https→http refusal: %s", stderr)
+	}
+
+	parsed := decodeList(t, stdout)
+	if len(parsed.Items) != 1 || parsed.Items[0].ID != "good-item" {
+		t.Fatalf("items = %#v, want only good-item", parsed.Items)
+	}
+	if len(parsed.Errors) != 3 {
+		t.Fatalf("errors = %#v, want 3", parsed.Errors)
+	}
+	got := map[string]string{}
+	for _, fe := range parsed.Errors {
+		got[fe.URL] = fe.Error
+	}
+	if !strings.Contains(got[forbidden.URL], "403") {
+		t.Errorf("403 error = %q", got[forbidden.URL])
+	}
+	if !strings.Contains(got[missing.URL], "404") {
+		t.Errorf("404 error = %q", got[missing.URL])
+	}
+	if !strings.Contains(got[downgrade.URL], "refusing redirect from https to http") {
+		t.Errorf("redirect error = %q", got[downgrade.URL])
+	}
+}
+
+func TestListAllSuccessExitZero(t *testing.T) {
+	direct := newRSSServer(t, rssDocument("direct-item", "Direct Post"))
+	target := newRSSServer(t, rssDocument("redirect-item", "Redirected Post"))
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	t.Cleanup(redirect.Close)
+
+	db := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	app := &KiteRSS{DB: db, Fetcher: NewHTTPFeedFetcher()}
+
+	code, stdout, stderr := runList(t, app, []string{direct.URL, redirect.URL})
+	if code != exitSuccess {
+		t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, exitSuccess, stdout, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("expected no warnings, got %s", stderr)
+	}
+	if !strings.Contains(stdout, "Direct Post") || !strings.Contains(stdout, "Redirected Post") {
+		t.Fatalf("missing successful items: %s", stdout)
+	}
+	parsed := decodeList(t, stdout)
+	if len(parsed.Items) != 2 {
+		t.Fatalf("expected 2 items, got %#v", parsed.Items)
+	}
+	if len(parsed.Errors) != 0 {
+		t.Fatalf("expected no errors, got %#v", parsed.Errors)
+	}
+}
+
+func TestUsageErrorsExit2(t *testing.T) {
+	app := &KiteRSS{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	cases := [][]string{
+		{"read"},
+		{"no-such"},
+		{"list", "--bogus"},
+	}
+	for _, args := range cases {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			cmd := newRootCmd(app, "")
+			buf := &bytes.Buffer{}
+			cmd.SetOut(buf)
+			cmd.SetErr(buf)
+			code := runCommand(cmd, args)
+			if code != exitUsage {
+				t.Fatalf("exit %d, want %d; output: %s", code, exitUsage, buf.String())
+			}
+		})
+	}
+}
+
+func runList(t *testing.T, app *KiteRSS, urls []string) (code int, stdout, stderr string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "urls")
+	body := strings.Join(urls, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	app.Out = &out
+	app.ErrOut = &errBuf
+	cmd := newRootCmd(app, path)
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	code = runCommand(cmd, []string{"list"})
+	return code, out.String(), errBuf.String()
+}
+
+func decodeList(t *testing.T, stdout string) listResult {
+	t.Helper()
+	var parsed listResult
+	if err := json.Unmarshal([]byte(stdout), &parsed); err != nil {
+		t.Fatalf("decode list JSON: %v\n%s", err, stdout)
+	}
+	return parsed
+}
+
+func rssDocument(guid, title string) string {
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>test</title><item><guid>%s</guid><title>%s</title><link>https://example.com/%s</link></item></channel></rss>`, guid, title, guid)
+}
+
+func newRSSServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newStatusServer(t *testing.T, code int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, http.StatusText(code), code)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
