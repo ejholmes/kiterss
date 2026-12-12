@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,5 +200,81 @@ func TestListItemsSortedByDate(t *testing.T) {
 	}
 	if items[2].ID != "old" {
 		t.Errorf("expected third item to be 'old', got '%s'", items[2].ID)
+	}
+}
+
+func TestListItemsHangingFeedTimesOut(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+
+	// Write response headers, then stall while the client reads the body.
+	// Unblock eventually so a missed client timeout fails the test instead of hanging it.
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `<?xml version="1.0"?><rss version="2.0"><channel>`)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	t.Cleanup(hang.Close)
+
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>Good</title>
+  <link>http://example.com</link>
+  <description>ok</description>
+  <item>
+    <title>Hello</title>
+    <link>http://example.com/1</link>
+    <guid>good-1</guid>
+  </item>
+</channel></rss>`)
+	}))
+	t.Cleanup(good.Close)
+
+	fetcher := NewHTTPFeedFetcher(timeout)
+
+	start := time.Now()
+	_, err := fetcher.Fetch(hang.URL)
+	fetchElapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected hanging feed to return an error")
+	}
+	var netErr net.Error
+	if !errors.As(err, &netErr) || !netErr.Timeout() {
+		t.Fatalf("expected a timeout error, got %v", err)
+	}
+	if fetchElapsed < timeout/2 || fetchElapsed > 5*timeout {
+		t.Fatalf("hanging fetch took %s, want it near the %s timeout", fetchElapsed, timeout)
+	}
+
+	db := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+
+	var errOut bytes.Buffer
+	app := &KiteRSS{
+		DB:      db,
+		Fetcher: fetcher,
+		Out:     &bytes.Buffer{},
+		ErrOut:  &errOut,
+	}
+
+	start = time.Now()
+	items := app.ListItems([]string{hang.URL, good.URL})
+	listElapsed := time.Since(start)
+	if listElapsed > 5*timeout {
+		t.Fatalf("list took %s with a hanging feed; other feeds should still finish near the timeout", listElapsed)
+	}
+	if len(items) != 1 || items[0].ID != "good-1" {
+		t.Fatalf("expected the good feed's item, got %+v", items)
+	}
+	if !strings.Contains(errOut.String(), "Error parsing "+hang.URL) {
+		t.Fatalf("expected the timed-out feed to be reported like any other failure, got %q", errOut.String())
 	}
 }
