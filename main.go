@@ -23,7 +23,7 @@ var Version = "dev"
 
 // defaultFeedTimeout is the per-request limit used when --timeout is omitted.
 // It covers dialing, redirects, and reading the response body.
-const defaultFeedTimeout = 30 * time.Second
+const defaultFeedTimeout = 60 * time.Second
 
 type Item struct {
 	ID          string    `json:"id"`

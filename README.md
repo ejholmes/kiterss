@@ -56,7 +56,7 @@ Returns a JSON array of all unread items. Exits 1 if any feed fails to fetch:
 kiterss list
 ```
 
-Each feed request has a timeout so one hanging feed cannot stall the run. The default is 30s and covers the whole request, including reading the body. A timed-out feed is reported like any other failed feed. Override it with a Go duration:
+Each feed request has a timeout so one hanging feed cannot stall the run. The default is 60s and covers the whole request, including reading the body. A timed-out feed is reported like any other failed feed. Override it with a Go duration:
 
 ```bash
 kiterss list --timeout 10s

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
-- Time out each feed HTTP request (default 30s, including the response body) so one hanging feed cannot stall `kiterss list`. Override with `--timeout`.
+- Time out each feed HTTP request (default 60s, including the response body) so one hanging feed cannot stall `kiterss list`. Override with `--timeout`.
 - `list` exits 1 when any feed fails to fetch. Items from feeds that succeeded are still printed.
 
 ## [0.3.1] - 2026-02-20
